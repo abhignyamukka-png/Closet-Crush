@@ -30,8 +30,29 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.primary{border:
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 // Add your Supabase project URL and publishable key here. These are safe for browser use when RLS is enabled.
-const SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "YOUR_SUPABASE_PUBLISHABLE_KEY";
+
+const SUPABASE_URL = "https://vvjyddxzjrylkfrwctve.supabase.co";
+
+const SUPABASE_PUBLISHABLE_KEY =
+  localStorage.getItem("closetCrushSupabaseKey") ||
+  prompt("Paste your Supabase publishable key:");
+
+if (SUPABASE_PUBLISHABLE_KEY) {
+  localStorage.setItem(
+    "closetCrushSupabaseKey",
+    SUPABASE_PUBLISHABLE_KEY.trim()
+  );
+}
+
+const supabaseClient =
+  SUPABASE_PUBLISHABLE_KEY
+    ? window.supabase.createClient(
+        SUPABASE_URL,
+        SUPABASE_PUBLISHABLE_KEY
+      )
+    : null;
+
+let currentSession = null;
 const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 let currentSession = null;
 const DB='closet-crush-web-v1',CATS=['All','Tops','Bottoms','Dresses','Outerwear','Footwear','Bags','Accessories'];let db,wardrobe=[],saved=[],filter='All',photoData=null,look={};
@@ -51,7 +72,135 @@ if(supabaseClient){supabaseClient.auth.getSession().then(({data})=>{currentSessi
 if(signInBtn)signInBtn.onclick=async()=>{if(!supabaseClient||SUPABASE_URL.includes('YOUR_'))return toast('Add your Supabase URL and publishable key in index.html first');if(currentSession){await supabaseClient.auth.signOut();currentSession=null;updateAuthUI();return toast('Signed out');}const {error}=await supabaseClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.href}});if(error)toast('Sign-in error: '+error.message);};
 const recogniseBtn=document.getElementById('recognise');
 document.getElementById('photo').addEventListener('change',()=>{recogniseBtn.disabled=!photoData;document.getElementById('aiStatus').textContent='Ready when you are. AI suggestions will not be saved until you review and press Save.'});
-recogniseBtn.onclick=async()=>{if(!photoData)return toast('Choose a photo first');if(!currentSession)return toast('Please sign in with Google to use AI recognition');if(!supabaseClient||SUPABASE_URL.includes('YOUR_'))return toast('Add your Supabase settings in index.html first');const mime=(photoData.match(/^data:([^;]+);/)||[])[1]||'';if(!['image/jpeg','image/png','image/webp'].includes(mime))return toast('For AI suggestions, use a JPG, PNG or WebP photo');recogniseBtn.disabled=true;recogniseBtn.textContent='Analysing your piece…';document.getElementById('aiStatus').textContent='Looking at the photo…';try{const {data:{session}}=await supabaseClient.auth.getSession();const response=await fetch(SUPABASE_URL+'/functions/v1/recognise-clothing',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token,'apikey':SUPABASE_PUBLISHABLE_KEY},body:JSON.stringify({image_data_url:photoData})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Recognition failed');const d=result.suggestions||{};if(d.name)document.getElementById('name').value=d.name;if(d.category&&[...document.getElementById('category').options].some(o=>o.value===d.category))document.getElementById('category').value=d.category;if(d.colour)document.getElementById('colour').value=d.colour;if(d.style)document.getElementById('style').value=d.style;if(d.occasion)document.getElementById('occasion').value=d.occasion;if(d.notes)document.getElementById('notes').value=d.notes;document.getElementById('aiStatus').textContent='Suggestions added! Check every field and edit anything that is not quite right before saving.';toast('Suggestions ready to review ♡');}catch(err){console.error(err);document.getElementById('aiStatus').textContent='Could not analyse this photo. You can still enter the details yourself.';toast(err.message||'AI recognition failed');}finally{recogniseBtn.disabled=false;recogniseBtn.textContent='✧ Suggest details with AI';}};
+
+recogniseBtn.onclick = async () => {
+  if (!photoData) {
+    return toast("Choose a photo first");
+  }
+
+  if (!currentSession) {
+    return toast("Please sign in with Google first");
+  }
+
+  if (!supabaseClient) {
+    return toast("Supabase is not connected");
+  }
+
+  const match = photoData.match(/^data:([^;]+);base64,(.+)$/);
+
+  if (!match) {
+    return toast("Could not read this photo");
+  }
+
+  const mimeType = match[1];
+  const imageBase64 = match[2];
+
+  if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+    return toast("Please use a JPG, PNG or WebP photo");
+  }
+
+  recogniseBtn.disabled = true;
+  recogniseBtn.textContent = "Analysing your piece…";
+
+  document.getElementById("aiStatus").textContent =
+    "Looking at your photo…";
+
+  try {
+    const {
+      data: { session },
+      error: sessionError
+    } = await supabaseClient.auth.getSession();
+
+    if (sessionError || !session) {
+      throw new Error("Your session has expired. Please sign in again.");
+    }
+
+    const response = await fetch(
+      SUPABASE_URL + "/functions/v1/recognise-clothing",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + session.access_token,
+          "apikey": SUPABASE_PUBLISHABLE_KEY
+        },
+        body: JSON.stringify({
+          imageBase64: imageBase64,
+          mimeType: mimeType
+        })
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Recognition failed");
+    }
+
+    const d = result.suggestions || {};
+
+    // Item name
+    if (d.name) {
+      document.getElementById("name").value = d.name;
+    }
+
+    // Category: convert lowercase AI result to form option
+    if (d.category) {
+      const category =
+        d.category.charAt(0).toUpperCase() + d.category.slice(1);
+
+      const categorySelect = document.getElementById("category");
+
+      if ([...categorySelect.options].some(option => option.value === category)) {
+        categorySelect.value = category;
+      }
+    }
+
+    // Colours
+    if (Array.isArray(d.colours)) {
+      document.getElementById("colour").value = d.colours.join(", ");
+    }
+
+    // Style
+    if (d.style) {
+      document.getElementById("style").value = d.style;
+    }
+
+    // Occasions
+    if (Array.isArray(d.occasions)) {
+      document.getElementById("occasion").value = d.occasions.join(", ");
+    }
+
+    // Description and pattern
+    const notes = [
+      d.description,
+      d.pattern && d.pattern !== "Unknown"
+        ? "Pattern: " + d.pattern
+        : ""
+    ].filter(Boolean);
+
+    if (notes.length) {
+      document.getElementById("notes").value = notes.join("\n");
+    }
+
+    document.getElementById("aiStatus").textContent =
+      "Your suggestions are ready! Review and edit the details before saving.";
+
+    toast("AI suggestions ready ♡");
+
+  } catch (error) {
+    console.error("Recognition error:", error);
+
+    document.getElementById("aiStatus").textContent =
+      "Could not analyse this photo. You can still enter the details manually.";
+
+    toast(error.message || "Recognition failed");
+
+  } finally {
+    recogniseBtn.disabled = false;
+    recogniseBtn.textContent = "✧ Suggest details with AI";
+  }
+};
 document.getElementById('form').onsubmit=async e=>{e.preventDefault();if(!photoData)return toast('Please choose a photo');let x={id:id(),photo:photoData,name:document.getElementById('name').value.trim(),category:document.getElementById('category').value,colour:document.getElementById('colour').value.trim(),style:document.getElementById('style').value.trim(),occasion:document.getElementById('occasion').value.trim(),notes:document.getElementById('notes').value.trim(),fav:false};try{await put('items',x);closeModal();await refresh();toast('Added to your closet ♡')}catch(err){console.error(err);toast('Storage is full. Try a smaller photo.')}};
 document.getElementById('search').oninput=renderItems;
 function tab(t){document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));document.getElementById(t).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));if(t==='outfits')renderLooks();if(t==='me')document.getElementById('stats').textContent=`${wardrobe.length} wardrobe pieces · ${saved.length} saved outfit ideas`}
