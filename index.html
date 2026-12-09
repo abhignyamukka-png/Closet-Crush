@@ -190,17 +190,30 @@ input,select,textarea{border:1px solid var(--line);background:white;border-radiu
 <script type="module">
 window.closetBackgroundReady = import(
   "https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm"
-).then(({ default: removeBackground }) => {
+).then((module) => {
+
+  const removeBackground = module.removeBackground;
+
+  if (typeof removeBackground !== "function") {
+    throw new Error("Could not find removeBackground in the library.");
+  }
+
   window.removeClosetBackground = async (imageDataUrl, onProgress) => {
     const imageBlob = await (await fetch(imageDataUrl)).blob();
 
     return removeBackground(imageBlob, {
-      output: { format: "image/png" },
+      output: {
+        format: "image/png",
+        type: "foreground"
+      },
       progress: onProgress
     });
   };
 
+  console.log("Closet Crush background remover is ready!");
+
   return true;
+
 }).catch(error => {
   console.error("Background-removal library failed to load:", error);
   return false;
