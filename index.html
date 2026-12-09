@@ -53,8 +53,6 @@ const supabaseClient =
     : null;
 
 let currentSession = null;
-const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-let currentSession = null;
 const DB='closet-crush-web-v1',CATS=['All','Tops','Bottoms','Dresses','Outerwear','Footwear','Bags','Accessories'];let db,wardrobe=[],saved=[],filter='All',photoData=null,look={};
 const req=(r)=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 function store(name,mode='readonly'){return db.transaction(name,mode).objectStore(name)}
